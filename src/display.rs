@@ -1086,7 +1086,11 @@ pub fn emulate_injected_media_packet(
             );
 
             rewrite_video_focus_notification(pkt, requested_focus, false)?;
-            state.phase = InjectedMediaPhase::FocusSent;
+            // A focus request can follow START. Keep the media session active
+            // so that the first DATA frame still receives an ACK.
+            if !state.phase.can_stream() {
+                state.phase = InjectedMediaPhase::FocusSent;
+            }
             Ok(true)
         }
         _ => {

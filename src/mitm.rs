@@ -5249,6 +5249,71 @@ mod tests {
     }
 
     #[test]
+    fn injected_aux_ack_survives_focus_requests_after_start() {
+        let channel = 0x08;
+        let mut ctx = test_ctx();
+        ctx.injected_media_display
+            .insert(channel, DisplayType::DISPLAY_TYPE_AUXILIARY);
+
+        let mut start = Start::new();
+        start.set_session_id(1);
+        start.set_configuration_index(0);
+        let mut start_payload = (MEDIA_MESSAGE_START as u16).to_be_bytes().to_vec();
+        start_payload.extend(start.write_to_bytes().unwrap());
+        let mut start_packet = test_packet(channel, FRAME_TYPE_MASK, None, &start_payload);
+        assert!(!emulate_injected_media_packet(
+            ProxyType::HeadUnit,
+            &mut start_packet,
+            &mut ctx,
+            None,
+            false,
+        )
+        .unwrap());
+
+        let mut focus = VideoFocusRequestNotification::new();
+        focus.set_mode(VideoFocusMode::VIDEO_FOCUS_PROJECTED);
+        focus.set_reason(VideoFocusReason::UNKNOWN);
+        let mut focus_payload = (MEDIA_MESSAGE_VIDEO_FOCUS_REQUEST as u16).to_be_bytes().to_vec();
+        focus_payload.extend(focus.write_to_bytes().unwrap());
+        let mut media_payload = (MEDIA_MESSAGE_DATA as u16).to_be_bytes().to_vec();
+        media_payload.extend(1_u64.to_be_bytes());
+        media_payload.extend([0, 0, 0, 1, 0x65]);
+
+        for expected_ack in [1, 2] {
+            let mut focus_packet = test_packet(channel, FRAME_TYPE_MASK, None, &focus_payload);
+            assert!(emulate_injected_media_packet(
+                ProxyType::HeadUnit,
+                &mut focus_packet,
+                &mut ctx,
+                None,
+                false,
+            )
+            .unwrap());
+            assert_eq!(
+                &focus_packet.payload[..2],
+                &(MEDIA_MESSAGE_VIDEO_FOCUS_NOTIFICATION as u16).to_be_bytes()
+            );
+
+            let mut media_packet = test_packet(channel, FRAME_TYPE_MASK, None, &media_payload);
+            assert!(emulate_injected_media_packet(
+                ProxyType::HeadUnit,
+                &mut media_packet,
+                &mut ctx,
+                None,
+                false,
+            )
+            .unwrap());
+            assert_eq!(
+                &media_packet.payload[..2],
+                &(MEDIA_MESSAGE_ACK as u16).to_be_bytes()
+            );
+            let ack = Ack::parse_from_bytes(&media_packet.payload[2..]).unwrap();
+            assert_eq!(ack.session_id(), 1);
+            assert_eq!(ack.ack(), expected_ack);
+        }
+    }
+
+    #[test]
     fn modern_navigation_suppression_is_opt_in_and_channel_scoped() {
         let mut ctx = test_ctx();
         ctx.nav_channel = Some(9);
