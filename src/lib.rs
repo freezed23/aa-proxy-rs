@@ -60,6 +60,7 @@ pub mod wasm_config;
 #[cfg(feature = "wasm-scripting")]
 pub mod wasm_hooks_web;
 pub mod web;
+mod wpp;
 pub(crate) mod nav_capture;
 
 pub(crate) mod config_persist;

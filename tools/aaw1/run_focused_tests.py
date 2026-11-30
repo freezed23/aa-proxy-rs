@@ -31,11 +31,14 @@ def main():
         }
         cargo = '[package]\nname="aa-proxy-rs"\nversion="0.0.0"\nedition="2021"\n[dependencies]\n'
         cargo += ''.join(f'{name}="={v}"\n' for name, v in dependencies.items())
-        cargo += f'tokio={{version="={version("tokio")}",features=["fs","io-util","sync","rt","macros","time"]}}\n'
+        cargo += f'tokio={{version="={version("tokio")}",features=["fs","io-util","sync","rt","macros","time","test-util"]}}\n'
         cargo += f'[build-dependencies]\nprotobuf-codegen="=3.7.1"\nprotoc-bin-vendored="={version("protoc-bin-vendored")}"\n'
         (harness / "Cargo.toml").write_text(cargo)
         proto = ROOT / "src/protos"
-        inputs = ''.join(f'.input({json.dumps(str(proto / name))})' for name in ["protos.proto", "ev.proto", "WifiStartRequest.proto", "WifiInfoResponse.proto"])
+        inputs = ''.join(f'.input({json.dumps(str(proto / name))})' for name in [
+            "protos.proto", "ev.proto", "WifiStartRequest.proto", "WifiInfoResponse.proto",
+            "WifiConnectStatus.proto",
+        ])
         (harness / "build.rs").write_text('fn main(){protobuf_codegen::Codegen::new().protoc().protoc_path(&protoc_bin_vendored::protoc_bin_path().unwrap()).includes(&[' + json.dumps(str(proto)) + '])' + inputs + '.cargo_out_dir("protos").run_from_script();}')
         # Use the production enum's variants/order, without Linux Bluetooth imports.
         enum = re.search(r'pub enum HexdumpLevel \{(.*?)\n\}', (ROOT / "src/config_types.rs").read_text(), re.S).group(1).replace('#[default]', '')
@@ -50,7 +53,7 @@ def main():
             pub struct ModifyContext { pub debug_channel_kinds:std::collections::HashMap<u8,crate::mitm_prettyprint::PacketDebugServiceKind>, pub pkt_debug_full_frames:crate::mitm_prettyprint::PktDebugFullFrameBuffers }
         }
         '''
-        for name in ["config_persist", "sdr_text", "nav_sdr", "diagnostic_privacy", "debug_capture", "packet_debug_config", "companion_protocol", "mitm_prettyprint"]:
+        for name in ["config_persist", "sdr_text", "nav_sdr", "diagnostic_privacy", "debug_capture", "packet_debug_config", "companion_protocol", "mitm_prettyprint", "wpp"]:
             lib += '#[path=' + json.dumps(str(ROOT / f"src/{name}.rs")) + f'] pub mod {name};\n'
         (harness / "src/lib.rs").write_text(lib)
         (harness / "tests/sdr_opaque_metadata.rs").write_bytes((ROOT / "tests/sdr_opaque_metadata.rs").read_bytes())

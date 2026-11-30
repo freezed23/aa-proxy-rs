@@ -6,6 +6,7 @@ use crate::config::{TCP_DHU_PORT, TCP_SERVER_PORT};
 use crate::config_types::BluetoothAddressList;
 use crate::sdr_ui;
 use crate::web::AppState;
+use crate::wpp::{read_stage, MessageId, HEADER_LEN};
 use anyhow::anyhow;
 use backon::{ExponentialBuilder, Retryable};
 use bluer::{
@@ -40,7 +41,6 @@ include!(concat!(env!("OUT_DIR"), "/protos/mod.rs"));
 use protobuf::Message;
 use WifiInfoResponse::AccessPointType;
 use WifiInfoResponse::SecurityMode;
-const HEADER_LEN: usize = 4;
 const STAGES: u8 = 5;
 const ATTEMPTS: usize = 3;
 /// Our own limit for Device1.ConnectProfile (a normal page timeout is ~10s;
@@ -492,22 +492,6 @@ async fn hsp_respond(mut stream: bluer::rfcomm::Stream, device: String) {
         "{} 🎧 HSP responder: control stream with {} closed",
         NAME, device
     );
-}
-
-#[derive(Debug, Clone, PartialEq)]
-#[repr(u16)]
-#[allow(unused)]
-enum MessageId {
-    WifiStartRequest = 1,
-    WifiInfoRequest = 2,
-    WifiInfoResponse = 3,
-    WifiVersionRequest = 4,
-    WifiVersionResponse = 5,
-    WifiConnectStatus = 6,
-    WifiStartResponse = 7,
-    WifiPingRequest = 8,
-    WifiPingResponse = 9,
-    WifiSetupInfo = 11,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4790,7 +4774,7 @@ async fn send_message(
 
     // create header: 2 bytes message length (big-endian) + 2 bytes MessageID
     packet.extend_from_slice(&(data.len() as u16).to_be_bytes());
-    packet.extend_from_slice(&((id.clone() as u16).to_be_bytes()));
+    packet.extend_from_slice(&(id as u16).to_be_bytes());
 
     // append data and send
     packet.append(&mut data);
@@ -4811,50 +4795,19 @@ async fn read_message(
     stage: u8,
     id: MessageId,
     started: Instant,
-) -> Result<usize> {
-    let mut header = [0u8; HEADER_LEN];
-    stream.read_exact(&mut header).await?;
-    debug!("received header bytes: {:02X?}", header);
-    let elapsed = started.elapsed();
-
-    let len: usize = u16::from_be_bytes(header[0..2].try_into()?).into();
-    let message_id = u16::from_be_bytes(header[2..4].try_into()?);
-    debug!("MessageID = {}, len = {}", message_id, len);
-
-    if message_id != id.clone() as u16 {
-        warn!(
-            "Received data has invalid MessageID: got: {:?}, expected: {:?}",
-            message_id, id
-        );
-    }
+) -> Result<()> {
+    read_stage(stream, id)
+        .await
+        .map_err(|error| anyhow!("WPP stage #{stage} waiting for {id:?}: {error}"))?;
     info!(
         "{} 📨 stage #{} of {}: Received <yellow>{:?}</> frame from phone (⏱️ {} ms)",
         NAME,
         stage,
         STAGES,
         id,
-        (elapsed.as_secs() * 1_000) + (elapsed.subsec_nanos() / 1_000_000) as u64,
+        started.elapsed().as_millis(),
     );
-
-    // read and discard the remaining bytes
-    if len > 0 {
-        let mut buf = vec![0; len];
-        let n = stream.read_exact(&mut buf).await?;
-        debug!("remaining {} bytes: {:02X?}", n, buf);
-
-        // analyzing WifiConnectStatus
-        // this is a frame where phone cannot connect to WiFi:
-        // [08, FD, FF, FF, FF, FF, FF, FF, FF, FF, 01] -> which is -i64::MAX
-        // and this is where all is fine:
-        // [08, 00]
-        if id == MessageId::WifiConnectStatus && n >= 2 {
-            if buf[1] != 0 {
-                return Err("phone cannot connect to our WiFi AP...".into());
-            }
-        }
-    }
-
-    Ok(HEADER_LEN + len)
+    Ok(())
 }
 
 fn auto_accept_only_configured_hu(

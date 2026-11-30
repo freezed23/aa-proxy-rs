@@ -113,3 +113,4 @@ panic = "abort"   # Removes unwinding machinery for smaller, slightly faster bin
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+tokio = { version = "1.41.0", features = ["test-util"] }
