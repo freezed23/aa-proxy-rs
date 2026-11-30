@@ -1,0 +1,6 @@
+syntax = "proto2";
+option optimize_for = LITE_RUNTIME;
+
+message WifiConnectStatus {
+    required int32 status = 1;
+}
